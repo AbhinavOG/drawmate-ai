@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "661654047707",
+    "project_id": "gen-lang-client-0210067100",
+    "storage_bucket": "gen-lang-client-0210067100.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:661654047707:android:3e5f9f59fad094afbef5fe",
+        "android_client_info": {
+          "package_name": "com.aistudio.drawmate.kzmwpq"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBUmHJb4-b_75W3Zrwk4YPGkX7-SvCD6HE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

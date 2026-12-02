@@ -1,0 +1,6 @@
+{
+  "name": "DrawMate AI",
+  "description": "Smart Drawing Tutor and Artist Reference Studio with adaptive mobile and 3-panel resizable tablet workspace, offline local Room storage, photo import, folders, notes, and studio study tools.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
