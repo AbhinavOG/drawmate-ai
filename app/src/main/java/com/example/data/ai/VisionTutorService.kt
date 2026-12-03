@@ -440,6 +440,6 @@ class FirebaseVisionTutorService : VisionTutorService {
 
   companion object {
     private const val TAG = "FirebaseVisionTutor"
-    private const val MODEL_NAME = "gemini-3.8-flash"
+    private const val MODEL_NAME = "gemini-1.5-flash"
   }
 }

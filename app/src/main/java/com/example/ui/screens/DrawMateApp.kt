@@ -221,6 +221,7 @@ fun DrawMateApp(
         DrawingCanvasScreen(
           reference = uiState.selectedReference,
           drawingState = uiState.drawing,
+          viewModel = viewModel,
           onBack = coordinator::closeToMainStudio,
           onOpenImagePrep = { coordinator.openImagePrep(uiState.selectedReference) },
           onCommitStroke = coordinator::commitStroke,
@@ -233,6 +234,7 @@ fun DrawMateApp(
           onBrushSizeChange = coordinator::setBrushSize,
           onBrushOpacityChange = coordinator::setBrushOpacity,
           onBrushTextureChange = coordinator::setBrushTexture,
+          onBrushHardnessChange = coordinator::setBrushHardness,
           onSelectColor = coordinator::selectColor,
           onSelectLayer = coordinator::selectLayer,
           onToggleLayerVisibility = coordinator::toggleLayerVisibility,

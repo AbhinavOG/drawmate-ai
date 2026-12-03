@@ -91,8 +91,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.example.data.local.BrushCategory
+import com.example.data.local.BrushPresetEntity
 import com.example.data.local.CanvasBackgroundPreset
 import com.example.data.local.CanvasExportResult
+import com.example.data.local.ColorSwatch
 import com.example.data.local.DrawingLayerType
 import com.example.data.local.DrawingStroke
 import com.example.data.local.DrawingTool
@@ -115,6 +118,7 @@ import com.example.ui.state.DrawingUiState
 import com.example.data.local.SmartLayerType
 import com.example.data.local.TutorMethod
 import com.example.ui.drawing.SmartConstructionOverlay
+import com.example.ui.state.StudioViewModel
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -122,6 +126,7 @@ import kotlin.math.roundToInt
 fun DrawingCanvasScreen(
   reference: ReferenceItemEntity?,
   drawingState: DrawingUiState,
+  viewModel: StudioViewModel,
   onBack: () -> Unit,
   onOpenImagePrep: () -> Unit,
   onCommitStroke: (DrawingStroke) -> Unit,
@@ -134,6 +139,7 @@ fun DrawingCanvasScreen(
   onBrushSizeChange: (Float) -> Unit,
   onBrushOpacityChange: (Float) -> Unit,
   onBrushTextureChange: (Float) -> Unit,
+  onBrushHardnessChange: (Float) -> Unit,
   onSelectColor: (Long) -> Unit,
   onSelectLayer: (DrawingLayerType) -> Unit,
   onToggleLayerVisibility: (DrawingLayerType) -> Unit,
@@ -410,6 +416,11 @@ fun DrawingCanvasScreen(
               brushSizeDp = drawingState.brushSizeDp,
               brushOpacity = drawingState.brushOpacity,
               brushTexture = drawingState.brushTexture,
+              brushHardness = drawingState.brushHardness,
+              brushPresets = drawingState.brushPresets,
+              colorPalettes = drawingState.colorPalettes,
+              activeBrushPresetId = drawingState.activeBrushPresetId,
+              activeColorSwatch = drawingState.activeColorSwatch,
               activeLayer = drawingState.activeLayer,
               layers = project.layers,
               backgroundPreset = project.backgroundPreset,
@@ -426,6 +437,7 @@ fun DrawingCanvasScreen(
               onBrushSizeChange = onBrushSizeChange,
               onBrushOpacityChange = onBrushOpacityChange,
               onBrushTextureChange = onBrushTextureChange,
+              onBrushHardnessChange = onBrushHardnessChange,
               onSelectColor = onSelectColor,
               onSelectLayer = onSelectLayer,
               onToggleLayerVisibility = onToggleLayerVisibility,
@@ -465,6 +477,24 @@ fun DrawingCanvasScreen(
               onShowAllSmartLayers = onShowAllSmartLayers,
               onHideAllSmartLayers = onHideAllSmartLayers,
               onSpotlightStepLayers = onSpotlightStepLayers,
+              onApplyBrushPreset = { viewModel.applyBrushPreset(it) },
+              onSaveBrushPreset = { name, category ->
+                viewModel.saveCustomBrushPreset(name, category)
+              },
+              onDeleteBrushPreset = { viewModel.deleteBrushPreset(it) },
+              onSetActiveColor = { viewModel.setActiveColor(it) },
+              onAddColorToPalette = { paletteId, swatch ->
+                viewModel.addColorToPalette(paletteId, swatch)
+              },
+              onCreateColorPalette = { viewModel.createColorPalette(it) },
+              onDeleteColorPalette = { viewModel.deleteColorPalette(it) },
+              onRemoveColorFromPalette = { paletteId, swatchId ->
+                viewModel.removeColorFromPalette(paletteId, swatchId)
+              },
+              onReorderPaletteSwatches = { paletteId, swatchIds ->
+                viewModel.reorderPaletteSwatches(paletteId, swatchIds)
+              },
+              onApplyColorSwatch = { viewModel.setActiveColor(it) },
               modifier = Modifier.width(366.dp).fillMaxHeight(),
             )
           }
@@ -542,6 +572,11 @@ fun DrawingCanvasScreen(
                   brushSizeDp = drawingState.brushSizeDp,
                   brushOpacity = drawingState.brushOpacity,
                   brushTexture = drawingState.brushTexture,
+                  brushHardness = drawingState.brushHardness,
+                  brushPresets = drawingState.brushPresets,
+                  colorPalettes = drawingState.colorPalettes,
+                  activeBrushPresetId = drawingState.activeBrushPresetId,
+                  activeColorSwatch = drawingState.activeColorSwatch,
                   activeLayer = drawingState.activeLayer,
                   layers = project.layers,
                   backgroundPreset = project.backgroundPreset,
@@ -558,6 +593,7 @@ fun DrawingCanvasScreen(
                   onBrushSizeChange = onBrushSizeChange,
                   onBrushOpacityChange = onBrushOpacityChange,
                   onBrushTextureChange = onBrushTextureChange,
+                  onBrushHardnessChange = onBrushHardnessChange,
                   onSelectColor = onSelectColor,
                   onSelectLayer = onSelectLayer,
                   onToggleLayerVisibility = onToggleLayerVisibility,
@@ -597,6 +633,24 @@ fun DrawingCanvasScreen(
                   onShowAllSmartLayers = onShowAllSmartLayers,
                   onHideAllSmartLayers = onHideAllSmartLayers,
                   onSpotlightStepLayers = onSpotlightStepLayers,
+                  onApplyBrushPreset = { viewModel.applyBrushPreset(it) },
+                  onSaveBrushPreset = { name, category ->
+                    viewModel.saveCustomBrushPreset(name, category)
+                  },
+                  onDeleteBrushPreset = { viewModel.deleteBrushPreset(it) },
+                  onSetActiveColor = { viewModel.setActiveColor(it) },
+                  onAddColorToPalette = { paletteId, swatch ->
+                    viewModel.addColorToPalette(paletteId, swatch)
+                  },
+                  onCreateColorPalette = { viewModel.createColorPalette(it) },
+                  onDeleteColorPalette = { viewModel.deleteColorPalette(it) },
+                  onRemoveColorFromPalette = { paletteId, swatchId ->
+                    viewModel.removeColorFromPalette(paletteId, swatchId)
+                  },
+                  onReorderPaletteSwatches = { paletteId, swatchIds ->
+                    viewModel.reorderPaletteSwatches(paletteId, swatchIds)
+                  },
+                  onApplyColorSwatch = { viewModel.setActiveColor(it) },
                   modifier = Modifier.fillMaxWidth().heightIn(max = 330.dp),
                 )
               }

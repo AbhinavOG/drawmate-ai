@@ -2,6 +2,10 @@ package com.example.ui.state
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.RectF
+import android.graphics.PointF
+import com.example.data.local.RectF as LocalRectF
+import com.example.data.local.PointF as LocalPointF
 import com.example.data.local.CanvasBackgroundPreset
 import com.example.data.local.CanvasExporter
 import com.example.data.local.CropAspectPreset
@@ -29,6 +33,35 @@ import com.example.data.ai.VisionTutorService
 import com.example.data.local.SmartLayerType
 import com.example.data.local.TutorAnalysisStatus
 import com.example.data.local.TutorMethod
+import com.example.data.local.SymmetryMode
+import com.example.data.local.SymmetryConfig
+import com.example.data.local.BrushPresetEntity
+import com.example.data.local.StrokeConfig
+import com.example.data.local.ColorSwatch
+import com.example.data.local.ColorPalette
+import com.example.data.local.CanvasConfig
+import com.example.data.local.CanvasPreset
+import com.example.data.local.LayerStateV2
+import com.example.data.local.BlendMode
+import com.example.data.local.ReferenceImageState
+import com.example.data.local.ReferenceTransform
+import com.example.data.local.GhostModeConfig
+import com.example.data.local.SelectionMode
+import com.example.data.local.SelectionState
+import com.example.data.local.ShapeType
+import com.example.data.local.ShapeConfig
+import com.example.data.local.RulerConfig
+import com.example.data.local.RulerUnit
+import com.example.data.local.TutorialProgress
+import com.example.data.local.TutorialStage
+import com.example.data.local.ColorSwatchEntity
+import com.example.data.local.ColorPaletteEntity
+import com.example.data.local.CanvasConfigEntity
+import com.example.data.local.LayerStateEntity
+import com.example.data.local.ReferenceImageEntity
+import com.example.data.local.TutorialProgressEntity
+import com.example.data.local.PracticeSessionEntity
+import com.example.data.local.BrushCategory
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -678,5 +711,451 @@ class DrawingWorkspaceCoordinator(
         _state.update { it.copy(autosaveStatus = AutosaveStatus.SAVED) }
       }
     }
+  }
+
+  // ============================================================
+  // SYMMETRY TOOLS
+  // ============================================================
+
+  fun setSymmetryMode(mode: SymmetryMode) {
+    _state.update { it.copy(symmetryConfig = it.symmetryConfig.withMode(mode)) }
+  }
+
+  fun setSymmetryCenter(x: Float, y: Float) {
+    _state.update { it.copy(symmetryConfig = it.symmetryConfig.withCenter(x, y)) }
+  }
+
+  fun setSymmetryAngleOffset(degrees: Float) {
+    _state.update { it.copy(symmetryConfig = it.symmetryConfig.withAngleOffset(degrees)) }
+  }
+
+  fun toggleSymmetry() {
+    _state.update { it.copy(symmetryConfig = it.symmetryConfig.toggle()) }
+  }
+
+  // ============================================================
+  // BRUSH SYSTEM
+  // ============================================================
+
+  fun setStrokeConfig(config: StrokeConfig) {
+    _state.update { it.copy(strokeConfig = config) }
+  }
+
+  fun setBrushHardness(hardness: Float) {
+    _state.update { it.copy(strokeConfig = it.strokeConfig.copy(hardness = hardness.coerceIn(0f, 1f))) }
+  }
+
+  fun applyBrushPreset(preset: BrushPresetEntity) {
+    val tool = DrawingTool.valueOf(preset.toolName)
+    val strokeConfig = StrokeConfig(
+      tool = tool,
+      sizeDp = preset.sizeDp,
+      opacity = preset.opacity,
+      hardness = preset.hardness,
+      texture = preset.texture,
+      colorArgb = preset.colorArgb,
+    )
+    _state.update { it.copy(
+      strokeConfig = strokeConfig,
+      activeBrushPresetId = preset.id,
+      activeTool = tool,
+      activeColorArgb = preset.colorArgb,
+      brushSizeDp = preset.sizeDp,
+      brushOpacity = preset.opacity,
+      brushTexture = preset.texture,
+      brushHardness = preset.hardness,
+    ) }
+  }
+
+  fun saveCustomBrushPreset(name: String, category: BrushCategory): BrushPresetEntity {
+    val current = _state.value
+    val preset = BrushPresetEntity(
+      id = "custom_${System.nanoTime()}",
+      name = name,
+      toolName = current.activeTool.name,
+      sizeDp = current.brushSizeDp,
+      opacity = current.brushOpacity,
+      hardness = current.brushHardness,
+      texture = current.brushTexture,
+      colorArgb = current.activeColorArgb,
+      categoryName = category.name,
+      isCustom = true,
+    )
+    scope.launch { repository.saveBrushPreset(preset) }
+    return preset
+  }
+
+  fun deleteBrushPreset(id: String) {
+    scope.launch { repository.deleteBrushPreset(id) }
+  }
+
+  // ============================================================
+  // COLOR STUDIO
+  // ============================================================
+
+  fun setActiveColor(swatch: ColorSwatch) {
+    _state.update { it.copy(
+      activeColorSwatch = swatch,
+      activeColorArgb = swatch.colorArgb,
+      strokeConfig = it.strokeConfig.copy(colorArgb = swatch.colorArgb),
+    ) }
+  }
+
+  fun setActiveColorFromHex(hex: String) {
+    val swatch = ColorSwatch.fromHex(hex)
+    setActiveColor(swatch)
+  }
+
+  fun setActiveColorFromRgb(r: Int, g: Int, b: Int, a: Int = 255) {
+    val swatch = ColorSwatch.fromRgb(r, g, b, a)
+    setActiveColor(swatch)
+  }
+
+  fun setActiveColorFromHsl(h: Float, s: Float, l: Float, a: Int = 255) {
+    val swatch = ColorSwatch.fromHsl(h, s, l, a)
+    setActiveColor(swatch)
+  }
+
+  fun addColorToPalette(paletteId: String, swatch: ColorSwatch) {
+    scope.launch {
+      val palette = _state.value.colorPalettes.find { it.id == paletteId }
+      if (palette != null) {
+        val updated = palette.addSwatch(swatch)
+        _state.update { it.copy(colorPalettes = it.colorPalettes.map { if (it.id == paletteId) updated else it }) }
+        repository.saveColorSwatch(ColorSwatchEntity(
+          id = swatch.id,
+          name = swatch.name,
+          colorArgb = swatch.colorArgb,
+          paletteId = paletteId,
+          order = updated.swatches.size - 1,
+        ))
+      }
+    }
+  }
+
+  fun createColorPalette(name: String): ColorPalette {
+    val palette = ColorPalette(
+      id = "palette_${System.nanoTime()}",
+      name = name,
+    )
+    _state.update { it.copy(colorPalettes = it.colorPalettes + palette) }
+    scope.launch { repository.saveColorPalette(ColorPaletteEntity(
+      id = palette.id,
+      name = palette.name,
+      isDefault = false,
+      createdAt = palette.createdAt,
+      updatedAt = palette.updatedAt,
+    )) }
+    return palette
+  }
+
+  fun deleteColorPalette(paletteId: String) {
+    _state.update { it.copy(colorPalettes = it.colorPalettes.filterNot { it.id == paletteId }) }
+    scope.launch { repository.deleteColorPalette(paletteId) }
+  }
+
+  fun removeColorFromPalette(paletteId: String, swatchId: String) {
+    _state.update { it.copy(
+      colorPalettes = it.colorPalettes.map { palette ->
+        if (palette.id == paletteId) palette.removeSwatch(swatchId) else palette
+      }
+    ) }
+    scope.launch { repository.deleteColorSwatch(swatchId) }
+  }
+
+  fun reorderPaletteSwatches(paletteId: String, swatchIds: List<String>) {
+    _state.update { it.copy(
+      colorPalettes = it.colorPalettes.map { palette ->
+        if (palette.id == paletteId) palette.reorderSwatches(swatchIds) else palette
+      }
+    ) }
+    scope.launch { repository.reorderColorSwatches(paletteId, swatchIds) }
+  }
+
+  // ============================================================
+  // CANVAS CONFIG
+  // ============================================================
+
+  fun setCanvasPreset(preset: CanvasPreset) {
+    _state.update { it.copy(canvasConfig = it.canvasConfig.withPreset(preset)) }
+  }
+
+  fun setCanvasCustomDimensions(width: Int, height: Int) {
+    _state.update { it.copy(canvasConfig = it.canvasConfig.withCustomDimensions(width, height)) }
+  }
+
+  fun setCanvasDpi(dpi: Int) {
+    _state.update { it.copy(canvasConfig = it.canvasConfig.withDpi(dpi)) }
+  }
+
+  fun setCanvasConfigBackground(preset: CanvasBackgroundPreset) {
+    _state.update { it.copy(canvasConfig = it.canvasConfig.withBackground(preset)) }
+  }
+
+  fun saveCanvasConfig() {
+    val refId = loadedReferenceId ?: return
+    val config = CanvasConfigEntity(
+      referenceId = refId,
+      presetName = _state.value.canvasConfig.preset.name,
+      customWidth = _state.value.canvasConfig.customWidth,
+      customHeight = _state.value.canvasConfig.customHeight,
+      dpi = _state.value.canvasConfig.dpi,
+      backgroundPresetName = _state.value.canvasConfig.backgroundPreset.name,
+    )
+    scope.launch { repository.saveCanvasConfig(config) }
+  }
+
+  // ============================================================
+  // ENHANCED LAYERS (V2)
+  // ============================================================
+
+  fun addLayer(type: DrawingLayerType, name: String? = null) {
+    val current = _state.value
+    val newOrder = if (current.layersV2.isEmpty()) 0 else current.layersV2.maxOf { it.order } + 1
+    val layerName = name ?: "Layer ${current.layersV2.size + 1}"
+    val layer = LayerStateV2(
+      type = type,
+      name = layerName,
+      order = newOrder,
+      blendMode = BlendMode.NORMAL
+    )
+    _state.update { it.copy(layersV2 = it.layersV2 + layer) }
+    scope.launch { repository.saveLayerState(LayerStateEntity(
+      referenceId = loadedReferenceId ?: 0L,
+      layerId = layer.id,
+      typeName = layer.type.name,
+      name = layer.name,
+      isVisible = layer.isVisible,
+      opacity = layer.opacity,
+      isLocked = layer.isLocked,
+      blendModeName = layer.blendMode.name,
+      order = layer.order,
+    )) }
+  }
+
+  fun removeLayer(layerId: String) {
+    _state.update { it.copy(layersV2 = it.layersV2.filterNot { it.id == layerId }) }
+    scope.launch { repository.deleteLayerState(loadedReferenceId ?: 0L, layerId) }
+  }
+
+  fun updateLayer(layerId: String, transform: (LayerStateV2) -> LayerStateV2) {
+    _state.update { it.copy(
+      layersV2 = it.layersV2.map { if (it.id == layerId) transform(it) else it }
+    ) }
+    val layer = _state.value.layersV2.find { it.id == layerId }
+    layer?.let {
+      scope.launch { repository.saveLayerState(LayerStateEntity(
+        referenceId = loadedReferenceId ?: 0L,
+        layerId = it.id,
+        typeName = it.type.name,
+        name = it.name,
+        isVisible = it.isVisible,
+        opacity = it.opacity,
+        isLocked = it.isLocked,
+        blendModeName = it.blendMode.name,
+        order = it.order,
+      )) }
+    }
+  }
+
+  fun reorderLayers(layerIds: List<String>) {
+    _state.update { it.copy(
+      layersV2 = layerIds.mapNotNull { id -> it.layersV2.find { it.id == id } }
+        .mapIndexed { index, layer -> layer.copy(order = index) }
+    ) }
+    // Save all reordered layers
+    _state.value.layersV2.forEach { layer ->
+      scope.launch { repository.saveLayerState(LayerStateEntity(
+        referenceId = loadedReferenceId ?: 0L,
+        layerId = layer.id,
+        typeName = layer.type.name,
+        name = layer.name,
+        isVisible = layer.isVisible,
+        opacity = layer.opacity,
+        isLocked = layer.isLocked,
+        blendModeName = layer.blendMode.name,
+        order = layer.order,
+      )) }
+    }
+  }
+
+  fun setLayerBlendMode(layerId: String, mode: BlendMode) {
+    updateLayer(layerId) { it.copy(blendMode = mode) }
+  }
+
+  // ============================================================
+  // REFERENCE IMAGES (Multiple references)
+  // ============================================================
+
+  fun addReferenceImage(imagePath: String, title: String) {
+    val current = _state.value
+    val newOrder = if (current.referenceImages.isEmpty()) 0 else current.referenceImages.maxOf { it.order } + 1
+    val refImage = ReferenceImageState(
+      imagePath = imagePath,
+      title = title,
+      order = newOrder,
+    )
+    _state.update { it.copy(referenceImages = it.referenceImages + refImage) }
+    scope.launch { repository.saveReferenceImage(ReferenceImageEntity(
+      id = refImage.id,
+      referenceId = loadedReferenceId ?: 0L,
+      imagePath = refImage.imagePath,
+      title = refImage.title,
+      transformJson = "{}",
+      opacity = refImage.opacity,
+      isVisible = refImage.isVisible,
+      isLocked = refImage.isLocked,
+      order = refImage.order,
+    )) }
+  }
+
+  fun removeReferenceImage(imageId: String) {
+    _state.update { it.copy(referenceImages = it.referenceImages.filterNot { it.id == imageId }) }
+    scope.launch { repository.deleteReferenceImage(imageId) }
+  }
+
+  fun updateReferenceImage(imageId: String, transform: (ReferenceImageState) -> ReferenceImageState) {
+    _state.update { it.copy(
+      referenceImages = it.referenceImages.map { if (it.id == imageId) transform(it) else it }
+    ) }
+    val img = _state.value.referenceImages.find { it.id == imageId }
+    img?.let {
+      scope.launch { repository.saveReferenceImage(ReferenceImageEntity(
+        id = it.id,
+        referenceId = loadedReferenceId ?: 0L,
+        imagePath = it.imagePath,
+        title = it.title,
+        transformJson = "{}", // TODO: serialize transform
+        opacity = it.opacity,
+        isVisible = it.isVisible,
+        isLocked = it.isLocked,
+        order = it.order,
+      )) }
+    }
+  }
+
+  // ============================================================
+  // GHOST MODE
+  // ============================================================
+
+  fun setGhostModeEnabled(enabled: Boolean) {
+    _state.update { it.copy(ghostMode = it.ghostMode.toggle()) }
+  }
+
+  fun setGhostReferenceOpacity(opacity: Float) {
+    _state.update { it.copy(ghostMode = it.ghostMode.withReferenceOpacity(opacity)) }
+  }
+
+  fun setGhostDrawingOpacity(opacity: Float) {
+    _state.update { it.copy(ghostMode = it.ghostMode.withDrawingOpacity(opacity)) }
+  }
+
+  fun setGhostSyncTransforms(sync: Boolean) {
+    _state.update { it.copy(ghostMode = it.ghostMode.withSync(sync)) }
+  }
+
+  fun setGhostShowDifference(show: Boolean) {
+    _state.update { it.copy(ghostMode = it.ghostMode.withDifference(show)) }
+  }
+
+  // ============================================================
+  // SELECTION TOOLS
+  // ============================================================
+
+  fun setSelectionMode(mode: SelectionMode) {
+    _state.update { it.copy(selectionState = it.selectionState.withMode(mode)) }
+  }
+
+  fun setSelectionBounds(bounds: LocalRectF?) {
+    _state.update { it.copy(selectionState = it.selectionState.withBounds(bounds)) }
+  }
+
+  fun setSelectionPoints(points: List<LocalPointF>) {
+    _state.update { it.copy(selectionState = it.selectionState.withPoints(points)) }
+  }
+
+  fun clearSelection() {
+    _state.update { it.copy(selectionState = it.selectionState.clear()) }
+  }
+
+  // ============================================================
+  // SHAPE TOOLS
+  // ============================================================
+
+  fun setShapeType(type: ShapeType) {
+    _state.update { it.copy(shapeConfig = it.shapeConfig.withType(type)) }
+  }
+
+  fun setShapeStroke(width: Float, color: Long) {
+    _state.update { it.copy(shapeConfig = it.shapeConfig.withStroke(width, color)) }
+  }
+
+  fun setShapeFill(color: Long?) {
+    _state.update { it.copy(shapeConfig = it.shapeConfig.withFill(color)) }
+  }
+
+  // ============================================================
+  // RULERS & GUIDES
+  // ============================================================
+
+  fun setRulerVisibility(visible: Boolean) {
+    _state.update { it.copy(rulerConfig = it.rulerConfig.toggleVisibility()) }
+  }
+
+  fun setRulerUnit(unit: RulerUnit) {
+    _state.update { it.copy(rulerConfig = it.rulerConfig.withUnit(unit)) }
+  }
+
+  // ============================================================
+  // TUTORIAL / PROGRESSIVE REVEAL
+  // ============================================================
+
+  fun startTutorial(tutorialId: String, stages: List<TutorialStage>) {
+    val progress = TutorialProgress(
+      tutorialId = tutorialId,
+      stages = stages,
+    )
+    _state.update { it.copy() } // Trigger update
+    scope.launch { repository.saveTutorialProgress(TutorialProgressEntity(
+      id = progress.tutorialId,
+      tutorialId = progress.tutorialId,
+      stagesJson = "", // TODO: serialize
+      currentStageIndex = progress.currentStageIndex,
+      startedAt = progress.startedAt,
+      completedAt = progress.completedAt,
+      totalTimeSeconds = progress.totalTimeSeconds,
+    )) }
+  }
+
+  fun advanceTutorialStage() {
+    // TODO: Update tutorial progress
+  }
+
+  fun completeTutorial() {
+    // TODO: Mark tutorial complete
+  }
+
+  // ============================================================
+  // PRACTICE SESSION RECORDING
+  // ============================================================
+
+  fun recordPracticeSession(minutes: Int, sessionType: String, referenceId: Long?) {
+    val session = PracticeSessionEntity(
+      date = getStartOfDay(System.currentTimeMillis()),
+      minutes = minutes,
+      referenceId = referenceId,
+      sessionType = sessionType,
+    )
+    scope.launch { repository.recordPracticeSession(session) }
+  }
+
+  private fun getStartOfDay(timestamp: Long): Long {
+    val calendar = java.util.Calendar.getInstance()
+    calendar.timeInMillis = timestamp
+    calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
+    calendar.set(java.util.Calendar.MINUTE, 0)
+    calendar.set(java.util.Calendar.SECOND, 0)
+    calendar.set(java.util.Calendar.MILLISECOND, 0)
+    return calendar.timeInMillis
   }
 }

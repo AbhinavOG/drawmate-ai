@@ -65,8 +65,13 @@ import androidx.compose.ui.unit.dp
 import android.graphics.Bitmap
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.ui.unit.sp
+import com.example.data.local.BrushCategory
+import com.example.data.local.BrushPresetEntity
 import com.example.data.local.CanvasBackgroundPreset
+import com.example.data.local.ColorPalette
+import com.example.data.local.ColorSwatch
 import com.example.data.local.CustomGridConfig
+import androidx.compose.material.icons.outlined.Add
 import com.example.data.local.DrawingLayerType
 import com.example.data.local.DrawingTool
 import com.example.data.local.GridDiagonalMode
@@ -168,6 +173,11 @@ fun CanvasInspectorPanel(
   brushSizeDp: Float,
   brushOpacity: Float,
   brushTexture: Float,
+  brushHardness: Float,
+  brushPresets: List<BrushPresetEntity>,
+  colorPalettes: List<ColorPalette>,
+  activeBrushPresetId: String?,
+  activeColorSwatch: ColorSwatch?,
   activeLayer: DrawingLayerType,
   layers: List<LayerState>,
   backgroundPreset: CanvasBackgroundPreset,
@@ -184,6 +194,7 @@ fun CanvasInspectorPanel(
   onBrushSizeChange: (Float) -> Unit,
   onBrushOpacityChange: (Float) -> Unit,
   onBrushTextureChange: (Float) -> Unit,
+  onBrushHardnessChange: (Float) -> Unit,
   onSelectColor: (Long) -> Unit,
   onSelectLayer: (DrawingLayerType) -> Unit,
   onToggleLayerVisibility: (DrawingLayerType) -> Unit,
@@ -223,6 +234,16 @@ fun CanvasInspectorPanel(
   onShowAllSmartLayers: () -> Unit,
   onHideAllSmartLayers: () -> Unit,
   onSpotlightStepLayers: () -> Unit,
+  onApplyBrushPreset: (BrushPresetEntity) -> Unit,
+  onSaveBrushPreset: (String, BrushCategory) -> Unit,
+  onDeleteBrushPreset: (String) -> Unit,
+  onSetActiveColor: (ColorSwatch) -> Unit,
+  onAddColorToPalette: (String, ColorSwatch) -> Unit,
+  onCreateColorPalette: (String) -> Unit,
+  onDeleteColorPalette: (String) -> Unit,
+  onRemoveColorFromPalette: (String, String) -> Unit,
+  onReorderPaletteSwatches: (String, List<String>) -> Unit,
+  onApplyColorSwatch: (ColorSwatch) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   Column(modifier = modifier.background(MaterialTheme.colorScheme.surface)) {
@@ -278,10 +299,26 @@ fun CanvasInspectorPanel(
             brushSizeDp = brushSizeDp,
             brushOpacity = brushOpacity,
             brushTexture = brushTexture,
+            brushHardness = brushHardness,
+            brushPresets = brushPresets,
+            colorPalettes = colorPalettes,
+            activeBrushPresetId = activeBrushPresetId,
+            activeColorSwatch = activeColorSwatch,
             onBrushSizeChange = onBrushSizeChange,
             onBrushOpacityChange = onBrushOpacityChange,
             onBrushTextureChange = onBrushTextureChange,
+            onBrushHardnessChange = onBrushHardnessChange,
             onSelectColor = onSelectColor,
+            onApplyBrushPreset = onApplyBrushPreset,
+            onSaveBrushPreset = onSaveBrushPreset,
+            onDeleteBrushPreset = onDeleteBrushPreset,
+            onSetActiveColor = onSetActiveColor,
+            onAddColorToPalette = onAddColorToPalette,
+            onCreateColorPalette = onCreateColorPalette,
+            onDeleteColorPalette = onDeleteColorPalette,
+            onRemoveColorFromPalette = onRemoveColorFromPalette,
+            onReorderPaletteSwatches = onReorderPaletteSwatches,
+            onApplyColorSwatch = onApplyColorSwatch,
           )
         }
         CanvasInspectorTab.LAYERS -> {
@@ -367,58 +404,152 @@ private fun BrushPropertiesSection(
   brushSizeDp: Float,
   brushOpacity: Float,
   brushTexture: Float,
+  brushHardness: Float,
+  brushPresets: List<BrushPresetEntity>,
+  colorPalettes: List<ColorPalette>,
+  activeBrushPresetId: String?,
+  activeColorSwatch: ColorSwatch?,
   onBrushSizeChange: (Float) -> Unit,
   onBrushOpacityChange: (Float) -> Unit,
   onBrushTextureChange: (Float) -> Unit,
+  onBrushHardnessChange: (Float) -> Unit,
   onSelectColor: (Long) -> Unit,
+  onApplyBrushPreset: (BrushPresetEntity) -> Unit,
+  onSaveBrushPreset: (String, BrushCategory) -> Unit,
+  onDeleteBrushPreset: (String) -> Unit,
+  onSetActiveColor: (ColorSwatch) -> Unit,
+  onAddColorToPalette: (String, ColorSwatch) -> Unit,
+  onCreateColorPalette: (String) -> Unit,
+  onDeleteColorPalette: (String) -> Unit,
+  onRemoveColorFromPalette: (String, String) -> Unit,
+  onReorderPaletteSwatches: (String, List<String>) -> Unit,
+  onApplyColorSwatch: (ColorSwatch) -> Unit,
 ) {
-  Row(
-    modifier = Modifier.fillMaxWidth(),
-    horizontalArrangement = Arrangement.SpaceBetween,
-    verticalAlignment = Alignment.CenterVertically,
+  TabRow(
+    selectedTabIndex = if (activeTool.supportsColor) 1 else 0,
+    containerColor = MaterialTheme.colorScheme.surface,
   ) {
-    Text(
-      text = "${activeTool.label} Settings",
-      style = MaterialTheme.typography.titleSmall,
+    Tab(
+      text = { Text("Brush Settings") },
+      icon = { Icon(Icons.Outlined.Draw, contentDescription = null, modifier = Modifier.size(16.dp)) },
+      selected = !activeTool.supportsColor,
+      onClick = { /* handled by parent */ },
+      modifier = Modifier.testTag("brush_settings_tab"),
     )
-    Text(
-      text = if (activeTool.supportsColor) "Pressure-sensitive" else "Layer-safe erase",
-      style = MaterialTheme.typography.labelSmall,
-      color = MaterialTheme.colorScheme.onSurfaceVariant,
+    Tab(
+      text = { Text("Color Palettes") },
+      icon = { Icon(Icons.Outlined.ColorLens, contentDescription = null, modifier = Modifier.size(16.dp)) },
+      selected = activeTool.supportsColor,
+      onClick = { /* handled by parent */ },
+      modifier = Modifier.testTag("color_palettes_tab"),
     )
   }
 
-  ToolSliderRow(
-    label = "Size",
-    valueText = "${brushSizeDp.roundToInt()} pt",
-    value = brushSizeDp,
-    valueRange = 1f..64f,
-    onValueChange = onBrushSizeChange,
-    testTag = "canvas_size_slider",
-  )
-
-  ToolSliderRow(
-    label = "Opacity",
-    valueText = "${(brushOpacity * 100f).roundToInt()}%",
-    value = brushOpacity,
-    valueRange = 0.05f..1f,
-    onValueChange = onBrushOpacityChange,
-    testTag = "canvas_opacity_slider",
-  )
-
-  ToolSliderRow(
-    label = "Paper Tooth / Texture",
-    valueText = "${(brushTexture * 100f).roundToInt()}%",
-    value = brushTexture,
-    valueRange = 0f..1f,
-    onValueChange = onBrushTextureChange,
-    testTag = "canvas_texture_slider",
-  )
-
-  if (activeTool.supportsColor) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+  Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
       Text(
-        text = "Ink & Graphite Palette",
+        text = "Brush Presets",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
+        brushPresets.forEach { preset ->
+          val selected = preset.id == activeBrushPresetId
+          Box(
+            modifier =
+              Modifier.size(60.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color(preset.colorArgb.toInt()))
+                .border(
+                  width = if (selected) 3.dp else 1.dp,
+                  color =
+                    if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.outlineVariant,
+                  shape = RoundedCornerShape(8.dp),
+                )
+                .clickable { onApplyBrushPreset(preset) }
+                .testTag("brush_preset_${preset.id}"),
+            contentAlignment = Alignment.Center,
+          ) {
+            Column(
+              modifier = Modifier.fillMaxWidth(),
+              verticalArrangement = Arrangement.spacedBy(2.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+              Text(
+                text = preset.name.take(8),
+                style = MaterialTheme.typography.labelSmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                color = Color.White,
+              )
+              Icon(
+                imageVector = Icons.Outlined.Check,
+                contentDescription = "Selected",
+                tint = Color.White,
+                modifier = Modifier.size(12.dp),
+              )
+            }
+          }
+        }
+      }
+    }
+
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Text(
+        text = "Tool Settings",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+      )
+      ToolSliderRow(
+        label = "Size",
+        valueText = "${brushSizeDp.roundToInt()} pt",
+        value = brushSizeDp,
+        valueRange = 1f..64f,
+        onValueChange = onBrushSizeChange,
+        testTag = "canvas_size_slider",
+      )
+      ToolSliderRow(
+        label = "Opacity",
+        valueText = "${(brushOpacity * 100f).roundToInt()}%",
+        value = brushOpacity,
+        valueRange = 0.05f..1f,
+        onValueChange = onBrushOpacityChange,
+        testTag = "canvas_opacity_slider",
+      )
+      ToolSliderRow(
+        label = "Hardness",
+        valueText = "${(brushHardness * 100f).roundToInt()}%",
+        value = brushHardness,
+        valueRange = 0f..1f,
+        onValueChange = onBrushHardnessChange,
+        testTag = "canvas_hardness_slider",
+      )
+      ToolSliderRow(
+        label = "Texture",
+        valueText = "${(brushTexture * 100f).roundToInt()}%",
+        value = brushTexture,
+        valueRange = 0f..1f,
+        onValueChange = onBrushTextureChange,
+        testTag = "canvas_texture_slider",
+      )
+    }
+
+    Column(
+      modifier = Modifier.fillMaxWidth(),
+      verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+      Text(
+        text = "Color Studio",
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
       )
@@ -440,7 +571,16 @@ private fun BrushPropertiesSection(
                     else MaterialTheme.colorScheme.outlineVariant,
                   shape = CircleShape,
                 )
-                .clickable { onSelectColor(argb) }
+                .clickable {
+                  val swatch = ColorSwatch(
+                    id = "ink_$index",
+                    name = name,
+                    colorArgb = argb,
+                    paletteId = null,
+                    order = index,
+                  )
+                  onSetActiveColor(swatch)
+                }
                 .testTag("ink_color_$index"),
             contentAlignment = Alignment.Center,
           ) {
@@ -451,6 +591,94 @@ private fun BrushPropertiesSection(
                 tint = if (argb == 0xFFFAF8F5) Color(0xFF1C1B19) else Color.White,
                 modifier = Modifier.size(16.dp),
               )
+            }
+          }
+        }
+      }
+
+      colorPalettes.forEach { palette ->
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = palette.name,
+              style = MaterialTheme.typography.titleSmall,
+            )
+            OutlinedButton(
+              onClick = { onDeleteColorPalette(palette.id) },
+              contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+              modifier = Modifier.testTag("delete_palette_${palette.id}"),
+            ) {
+              Icon(
+                imageVector = Icons.Outlined.DeleteSweep,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+              )
+              Text("Delete")
+            }
+          }
+          FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            palette.swatches.forEach { swatch ->
+              val selected = activeColorSwatch?.id == swatch.id
+              Box(
+                modifier =
+                  Modifier.size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color(swatch.colorArgb.toInt()))
+                    .border(
+                      width = if (selected) 3.dp else 1.dp,
+                      color =
+                        if (selected) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outlineVariant,
+                      shape = CircleShape,
+                    )
+                    .clickable { onApplyColorSwatch(swatch) }
+                    .testTag("swatch_${swatch.id}"),
+                contentAlignment = Alignment.Center,
+              ) {
+                if (selected) {
+                  Icon(
+                    imageVector = Icons.Outlined.Check,
+                    contentDescription = "Selected",
+                    tint = Color.White,
+                    modifier = Modifier.size(16.dp),
+                  )
+                }
+              }
+            }
+            Box(
+              modifier =
+                Modifier.size(40.dp)
+                  .clip(RoundedCornerShape(8.dp))
+                  .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(8.dp))
+                  .clickable {
+                    val swatch = ColorSwatch(
+                      id = "custom_${System.nanoTime()}",
+                      name = "Custom",
+                      colorArgb = activeColorArgb,
+                      paletteId = palette.id,
+                      order = palette.swatches.size,
+                    )
+                    onAddColorToPalette(palette.id, swatch)
+                  },
+                contentAlignment = Alignment.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Outlined.Add,
+                  contentDescription = "Add color to palette",
+                  tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                  modifier = Modifier.size(18.dp),
+                )
+              }
             }
           }
         }

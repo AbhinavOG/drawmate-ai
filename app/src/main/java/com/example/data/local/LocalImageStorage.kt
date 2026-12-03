@@ -15,7 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class LocalImageStorage(private val context: Context) {
-  private val referencesDir: File
+  val referencesDir: File
     get() = File(context.filesDir, "references").apply { if (!exists()) mkdirs() }
 
   private val cameraCacheDir: File

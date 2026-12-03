@@ -22,6 +22,12 @@ import com.example.data.local.StudioPreferences
 import com.example.data.local.StudioPrefsState
 import com.example.data.local.StudioRepository
 import com.example.data.local.ThemeMode
+import com.example.data.local.BrushPresetEntity
+import com.example.data.local.ColorPalette
+import com.example.data.local.ColorSwatch
+import com.example.data.local.PracticeSessionEntity
+import com.example.data.local.Language
+import com.example.data.local.DifficultyLevel
 import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -50,10 +56,22 @@ class StudioViewModel(
         folderDao = db.folderDao(),
         referenceDao = db.referenceDao(),
         workspaceDao = db.drawingWorkspaceDao(),
+        brushPresetDao = db.brushPresetDao(),
+        colorPaletteDao = db.colorPaletteDao(),
+        colorSwatchDao = db.colorSwatchDao(),
+        canvasConfigDao = db.canvasConfigDao(),
+        layerStateDaoV2 = db.layerStateDaoV2(),
+        referenceImageDao = db.referenceImageDao(),
+        tutorialProgressDao = db.tutorialProgressDao(),
+        practiceSessionDao = db.practiceSessionDao(),
+        userSettingDao = db.userSettingDao(),
         imageStorage = imageStorage,
         preferences = prefs,
       )
-    viewModelScope.launch { repository.ensureStarterPackSeeded() }
+    viewModelScope.launch {
+      repository.ensureStarterPackSeeded()
+      repository.ensureDefaultsSeeded()
+    }
   }
 
   private val filterState = MutableStateFlow(FilterState())
@@ -97,60 +115,41 @@ class StudioViewModel(
       Triple(a, b, drawing)
     }
 
-  val uiState: StateFlow<StudioUiState> =
-    combine(
-        repository.references,
-        repository.folders,
-        repository.prefs,
-        filterState,
-        selectedReferenceId,
-        transientUiFlow,
-      ) { values ->
-        @Suppress("UNCHECKED_CAST")
-        val references = values[0] as List<ReferenceItemEntity>
-        @Suppress("UNCHECKED_CAST")
-        val folders = values[1] as List<FolderEntity>
-        val prefs = values[2] as StudioPrefsState
-        val filters = values[3] as FilterState
-        val selId = values[4] as Long?
-        @Suppress("UNCHECKED_CAST")
-        val transient =
-          values[5]
-            as
-            Triple<
-              Quad<MobileTab, Boolean, StudyToolsState, TimerState>,
-              Quad<List<Uri>, Boolean, Boolean, String?>,
-              DrawingUiState,
-            >
+  private val baseUiState =
+    repository.references
+      .combine(repository.folders) { refs, folders -> Pair(refs, folders) }
+      .combine(repository.prefs) { pair, prefs -> Triple(pair.first, pair.second, prefs) }
+      .combine(filterState) { triple, filters -> Triple(triple.first, triple.second, triple.third, filters) }
+      .combine(selectedReferenceId) { triple, selId -> Triple(triple.first, triple.second, triple.third, filters, selId) }
+      val refList = references as List<ReferenceItemEntity>
+      val filtered = applyFiltersAndSort(refList, filters, prefs.sortOption)
+      val favoriteFiltered =
+        applyFiltersAndSort(
+          items = refList,
+          filters = filters.copy(favoritesOnly = true, folderFilterId = null),
+          sortOption = prefs.sortOption,
+        )
+      val countsByFolder =
+        refList.mapNotNull { it.folderId }.groupingBy { it }.eachCount()
 
-        val filtered = applyFiltersAndSort(references, filters, prefs.sortOption)
-        val favoriteFiltered =
-          applyFiltersAndSort(
-            items = references,
-            filters = filters.copy(favoritesOnly = true, folderFilterId = null),
-            sortOption = prefs.sortOption,
-          )
-        val countsByFolder =
-          references.mapNotNull { it.folderId }.groupingBy { it }.eachCount()
+      val selected =
+        refList.find { it.id == selId }
+          ?: filtered.firstOrNull()
+          ?: refList.firstOrNull()
 
-        val selected =
-          references.find { it.id == selId }
-            ?: filtered.firstOrNull()
-            ?: references.firstOrNull()
-
-        val stats =
-          StudioStats(
-            totalCount = references.size,
-            favoritesCount = references.count { it.isFavorite },
-            notStartedCount = references.count { it.status == PracticeStatus.NOT_STARTED },
-            inProgressCount = references.count { it.status == PracticeStatus.IN_PROGRESS },
-            completedCount = references.count { it.status == PracticeStatus.COMPLETED },
-            totalPracticeMinutes = references.sumOf { it.practiceMinutes },
-          )
+      val stats =
+        StudioStats(
+          totalCount = refList.size,
+          favoritesCount = refList.count { it.isFavorite },
+          notStartedCount = refList.count { it.status == PracticeStatus.NOT_STARTED },
+          inProgressCount = refList.count { it.status == PracticeStatus.IN_PROGRESS },
+          completedCount = refList.count { it.status == PracticeStatus.COMPLETED },
+          totalPracticeMinutes = refList.sumOf { it.practiceMinutes.toInt() },
+        )
 
         StudioUiState(
           isLoading = false,
-          allReferences = references,
+          allReferences = refList,
           filteredReferences = filtered,
           favoriteReferences = favoriteFiltered,
           folders = folders,
@@ -171,9 +170,12 @@ class StudioViewModel(
           isImporting = transient.second.second,
           showImportSourceSheet = transient.second.third,
           statusMessage = transient.second.fourth,
-          drawing = transient.third,
+          drawing = transient.third.copy(),
         )
       }
+
+  val uiState: StateFlow<StudioUiState> =
+    baseUiState
       .stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -557,6 +559,287 @@ class StudioViewModel(
 
   private fun postStatus(message: String) {
     statusMessage.value = message
+  }
+
+  // ============================================================
+  // LANGUAGE & LOCALIZATION
+  // ============================================================
+
+  fun setLanguage(language: Language) {
+    viewModelScope.launch { repository.setLanguage(language) }
+  }
+
+  suspend fun getLanguage(): Language = repository.getLanguage()
+
+  // ============================================================
+  // DIFFICULTY LEVELS
+  // ============================================================
+
+  fun setDifficulty(difficulty: DifficultyLevel) {
+    viewModelScope.launch { repository.setDifficulty(difficulty) }
+  }
+
+  suspend fun getDifficulty(): DifficultyLevel = repository.getDifficulty()
+
+  // ============================================================
+  // BRUSH PRESETS
+  // ============================================================
+
+  fun applyBrushPreset(preset: BrushPresetEntity) {
+    drawingCoordinator.applyBrushPreset(preset)
+  }
+
+  fun saveCustomBrushPreset(name: String, category: com.example.data.local.BrushCategory): BrushPresetEntity {
+    return drawingCoordinator.saveCustomBrushPreset(name, category)
+  }
+
+  fun deleteBrushPreset(id: String) {
+    drawingCoordinator.deleteBrushPreset(id)
+  }
+
+  // ============================================================
+  // COLOR PALETTES
+  // ============================================================
+
+  fun setActiveColor(swatch: com.example.data.local.ColorSwatch) {
+    drawingCoordinator.setActiveColor(swatch)
+  }
+
+  fun setActiveColorFromHex(hex: String) {
+    drawingCoordinator.setActiveColorFromHex(hex)
+  }
+
+  fun setActiveColorFromRgb(r: Int, g: Int, b: Int, a: Int = 255) {
+    drawingCoordinator.setActiveColorFromRgb(r, g, b, a)
+  }
+
+  fun setActiveColorFromHsl(h: Float, s: Float, l: Float, a: Int = 255) {
+    drawingCoordinator.setActiveColorFromHsl(h, s, l, a)
+  }
+
+  fun addColorToPalette(paletteId: String, swatch: com.example.data.local.ColorSwatch) {
+    drawingCoordinator.addColorToPalette(paletteId, swatch)
+  }
+
+  fun createColorPalette(name: String): com.example.data.local.ColorPalette {
+    return drawingCoordinator.createColorPalette(name)
+  }
+
+  fun deleteColorPalette(paletteId: String) {
+    drawingCoordinator.deleteColorPalette(paletteId)
+  }
+
+  fun removeColorFromPalette(paletteId: String, swatchId: String) {
+    drawingCoordinator.removeColorFromPalette(paletteId, swatchId)
+  }
+
+  fun reorderPaletteSwatches(paletteId: String, swatchIds: List<String>) {
+    drawingCoordinator.reorderPaletteSwatches(paletteId, swatchIds)
+  }
+
+  // ============================================================
+  // CANVAS CONFIG
+  // ============================================================
+
+  fun setCanvasPreset(preset: com.example.data.local.CanvasPreset) {
+    drawingCoordinator.setCanvasPreset(preset)
+  }
+
+  fun setCanvasCustomDimensions(width: Int, height: Int) {
+    drawingCoordinator.setCanvasCustomDimensions(width, height)
+  }
+
+  fun setCanvasDpi(dpi: Int) {
+    drawingCoordinator.setCanvasDpi(dpi)
+  }
+
+  fun setCanvasBackground(preset: com.example.data.local.CanvasBackgroundPreset) {
+    drawingCoordinator.setCanvasBackground(preset)
+  }
+
+  fun saveCanvasConfig() {
+    drawingCoordinator.saveCanvasConfig()
+  }
+
+  // ============================================================
+  // ENHANCED LAYERS
+  // ============================================================
+
+  fun addLayer(type: com.example.data.local.DrawingLayerType, name: String? = null) {
+    drawingCoordinator.addLayer(type, name)
+  }
+
+  fun removeLayer(layerId: String) {
+    drawingCoordinator.removeLayer(layerId)
+  }
+
+  fun updateLayer(layerId: String, transform: (com.example.data.local.LayerStateV2) -> com.example.data.local.LayerStateV2) {
+    drawingCoordinator.updateLayer(layerId, transform)
+  }
+
+  fun reorderLayers(layerIds: List<String>) {
+    drawingCoordinator.reorderLayers(layerIds)
+  }
+
+  fun setLayerBlendMode(layerId: String, mode: com.example.data.local.BlendMode) {
+    drawingCoordinator.setLayerBlendMode(layerId, mode)
+  }
+
+  // ============================================================
+  // REFERENCE IMAGES
+  // ============================================================
+
+  fun addReferenceImage(imagePath: String, title: String) {
+    drawingCoordinator.addReferenceImage(imagePath, title)
+  }
+
+  fun removeReferenceImage(imageId: String) {
+    drawingCoordinator.removeReferenceImage(imageId)
+  }
+
+  fun updateReferenceImage(imageId: String, transform: (com.example.data.local.ReferenceImageState) -> com.example.data.local.ReferenceImageState) {
+    drawingCoordinator.updateReferenceImage(imageId, transform)
+  }
+
+  // ============================================================
+  // GHOST MODE
+  // ============================================================
+
+  fun setGhostModeEnabled(enabled: Boolean) {
+    drawingCoordinator.setGhostModeEnabled(enabled)
+  }
+
+  fun setGhostReferenceOpacity(opacity: Float) {
+    drawingCoordinator.setGhostReferenceOpacity(opacity)
+  }
+
+  fun setGhostDrawingOpacity(opacity: Float) {
+    drawingCoordinator.setGhostDrawingOpacity(opacity)
+  }
+
+  fun setGhostSyncTransforms(sync: Boolean) {
+    drawingCoordinator.setGhostSyncTransforms(sync)
+  }
+
+  fun setGhostShowDifference(show: Boolean) {
+    drawingCoordinator.setGhostShowDifference(show)
+  }
+
+  // ============================================================
+  // SELECTION TOOLS
+  // ============================================================
+
+  fun setSelectionMode(mode: com.example.data.local.SelectionMode) {
+    drawingCoordinator.setSelectionMode(mode)
+  }
+
+  fun setSelectionBounds(bounds: com.example.data.local.RectF?) {
+    drawingCoordinator.setSelectionBounds(bounds)
+  }
+
+  fun setSelectionPoints(points: List<com.example.data.local.PointF>) {
+    drawingCoordinator.setSelectionPoints(points)
+  }
+
+  fun clearSelection() {
+    drawingCoordinator.clearSelection()
+  }
+
+  // ============================================================
+  // SHAPE TOOLS
+  // ============================================================
+
+  fun setShapeType(type: com.example.data.local.ShapeType) {
+    drawingCoordinator.setShapeType(type)
+  }
+
+  fun setShapeStroke(width: Float, color: Long) {
+    drawingCoordinator.setShapeStroke(width, color)
+  }
+
+  fun setShapeFill(color: Long?) {
+    drawingCoordinator.setShapeFill(color)
+  }
+
+  // ============================================================
+  // RULERS & GUIDES
+  // ============================================================
+
+  fun setRulerVisibility(visible: Boolean) {
+    drawingCoordinator.setRulerVisibility(visible)
+  }
+
+  fun setRulerUnit(unit: com.example.data.local.RulerUnit) {
+    drawingCoordinator.setRulerUnit(unit)
+  }
+
+  // ============================================================
+  // SYMMETRY
+  // ============================================================
+
+  fun setSymmetryMode(mode: com.example.data.local.SymmetryMode) {
+    drawingCoordinator.setSymmetryMode(mode)
+  }
+
+  fun setSymmetryCenter(x: Float, y: Float) {
+    drawingCoordinator.setSymmetryCenter(x, y)
+  }
+
+  fun setSymmetryAngleOffset(degrees: Float) {
+    drawingCoordinator.setSymmetryAngleOffset(degrees)
+  }
+
+  fun toggleSymmetry() {
+    drawingCoordinator.toggleSymmetry()
+  }
+
+  // ============================================================
+  // BRUSH HARDNESS
+  // ============================================================
+
+  fun setBrushHardness(hardness: Float) {
+    drawingCoordinator.setBrushHardness(hardness)
+  }
+
+  // ============================================================
+  // PRACTICE SESSIONS & ANALYTICS
+  // ============================================================
+
+  fun recordPracticeSession(minutes: Int, sessionType: String, referenceId: Long?) {
+    drawingCoordinator.recordPracticeSession(minutes, sessionType, referenceId)
+  }
+
+  suspend fun getPracticeStreak(): Int = repository.getCurrentStreak()
+
+  suspend fun getTotalPracticeMinutes(startDate: Long, endDate: Long): Int = repository.getTotalPracticeMinutes(startDate, endDate)
+
+  suspend fun getTotalPracticeDays(): Int = repository.getTotalPracticeDays()
+
+  // ============================================================
+  // TUTORIAL PROGRESSIVE REVEAL
+  // ============================================================
+
+  fun startTutorial(tutorialId: String, stages: List<com.example.data.local.TutorialStage>) {
+    drawingCoordinator.startTutorial(tutorialId, stages)
+  }
+
+  // ============================================================
+  // EXPORT ENHANCEMENTS (placeholder - needs implementation in CanvasExporter)
+  // ============================================================
+
+  fun exportDrawingPdf(referenceTitle: String) {
+    // TODO: Implement PDF export
+    postStatus("PDF export coming soon")
+  }
+
+  fun exportDrawingWithLayers(referenceTitle: String) {
+    // TODO: Implement layered export (PSD/ZIP)
+    postStatus("Layered export coming soon")
+  }
+
+  fun exportProjectBackup() {
+    // TODO: Implement full project backup as ZIP
+    postStatus("Project backup coming soon")
   }
 
   private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
