@@ -8,22 +8,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+private fun fontResId(name: String): Int {
+  return runCatching {
+    Class.forName("com.aistudio.drawmate.kzmwpq.R\$font").getField(name).getInt(null)
+  }.getOrNull() ?: runCatching {
+    Class.forName("com.example.R\$font").getField(name).getInt(null)
+  }.getOrDefault(0)
+}
+
 val PlayfairDisplayFamily = FontFamily(
-  Font(R.font.playfair_display, FontWeight.Normal),
-  Font(R.font.playfair_display, FontWeight.SemiBold),
-  Font(R.font.playfair_display, FontWeight.Bold),
+  Font(fontResId("playfair_display"), FontWeight.Normal),
+  Font(fontResId("playfair_display"), FontWeight.SemiBold),
+  Font(fontResId("playfair_display"), FontWeight.Bold),
 )
 
 val PlusJakartaSansFamily = FontFamily(
-  Font(R.font.plus_jakarta_sans, FontWeight.Normal),
-  Font(R.font.plus_jakarta_sans, FontWeight.Medium),
-  Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-  Font(R.font.plus_jakarta_sans, FontWeight.Bold),
+  Font(fontResId("plus_jakarta_sans"), FontWeight.Normal),
+  Font(fontResId("plus_jakarta_sans"), FontWeight.Medium),
+  Font(fontResId("plus_jakarta_sans"), FontWeight.SemiBold),
+  Font(fontResId("plus_jakarta_sans"), FontWeight.Bold),
 )
 
 val JetBrainsMonoFamily = FontFamily(
-  Font(R.font.jetbrains_mono, FontWeight.Normal),
-  Font(R.font.jetbrains_mono, FontWeight.Medium),
+  Font(fontResId("jetbrains_mono"), FontWeight.Normal),
+  Font(fontResId("jetbrains_mono"), FontWeight.Medium),
 )
 
 val StudioTypography =

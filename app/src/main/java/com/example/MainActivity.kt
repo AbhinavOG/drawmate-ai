@@ -17,8 +17,7 @@ class MainActivity : ComponentActivity() {
     configureAppCheck(this, intent)
     enableEdgeToEdge()
     setContent {
-      val viewModel: StudioViewModel =
-        viewModel(factory = StudioViewModel.factory(application))
+      val viewModel: StudioViewModel = viewModel()
       val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
       DrawMateTheme(themeMode = uiState.themeMode) {

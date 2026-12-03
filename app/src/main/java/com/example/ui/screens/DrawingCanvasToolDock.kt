@@ -685,7 +685,6 @@ private fun BrushPropertiesSection(
       }
     }
   }
-}
 
 @Composable
 private fun LayersPanelSection(

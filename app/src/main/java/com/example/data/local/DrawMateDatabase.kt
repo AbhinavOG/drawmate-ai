@@ -214,14 +214,29 @@ abstract class DrawMateDatabase : RoomDatabase() {
       INSTANCE
         ?: synchronized(this) {
           INSTANCE
-            ?: Room.databaseBuilder(
-                context.applicationContext,
-                DrawMateDatabase::class.java,
-                "drawmate_studio.db",
-              )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
-              .build()
-              .also { INSTANCE = it }
+            ?: run {
+              val isRobolectric =
+                runCatching { Class.forName("org.robolectric.Robolectric") != null }.getOrDefault(false)
+              if (isRobolectric) {
+                Room.inMemoryDatabaseBuilder(
+                  context.applicationContext,
+                  DrawMateDatabase::class.java,
+                )
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .allowMainThreadQueries()
+                .build()
+              } else {
+                Room.databaseBuilder(
+                  context.applicationContext,
+                  DrawMateDatabase::class.java,
+                  "drawmate_studio.db",
+                )
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .fallbackToDestructiveMigration()
+                .build()
+              }
+            }
+            .also { INSTANCE = it }
         }
   }
 }

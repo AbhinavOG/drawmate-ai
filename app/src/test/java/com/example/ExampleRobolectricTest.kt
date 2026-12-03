@@ -2,6 +2,7 @@ package com.example
 
 import android.app.Application
 import android.content.Context
+import com.example.R
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Looper
@@ -86,7 +87,8 @@ class ExampleRobolectricTest {
   @Test
   fun `read app_name string from context`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    val appName = context.getString(R.string.app_name)
+    val resId = context.resources.getIdentifier("app_name", "string", context.packageName)
+    val appName = context.getString(resId)
     assertEquals("DrawMate AI", appName)
   }
 

@@ -129,15 +129,21 @@ class LocalImageStorage(private val context: Context) {
   companion object {
     const val DRAWABLE_PREFIX = "drawable://"
 
+    fun resolveDrawableResId(context: Context, imagePath: String): Int? {
+      if (!imagePath.startsWith(DRAWABLE_PREFIX)) return null
+      val name = imagePath.removePrefix(DRAWABLE_PREFIX)
+      val id = context.resources.getIdentifier(name, "drawable", context.packageName)
+      return if (id != 0) id else null
+    }
+
     fun resolveDrawableResId(imagePath: String): Int? {
       if (!imagePath.startsWith(DRAWABLE_PREFIX)) return null
-      return when (imagePath.removePrefix(DRAWABLE_PREFIX)) {
-        "img_ref_portrait" -> R.drawable.img_ref_portrait
-        "img_ref_still_life" -> R.drawable.img_ref_still_life
-        "img_ref_hands" -> R.drawable.img_ref_hands
-        "img_ref_architecture" -> R.drawable.img_ref_architecture
-        else -> null
-      }
+      val name = imagePath.removePrefix(DRAWABLE_PREFIX)
+      return runCatching {
+        Class.forName("com.aistudio.drawmate.kzmwpq.R\$drawable").getField(name).getInt(null)
+      }.getOrNull() ?: runCatching {
+        Class.forName("com.example.R\$drawable").getField(name).getInt(null)
+      }.getOrNull()
     }
   }
 }
